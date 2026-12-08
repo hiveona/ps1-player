@@ -105,6 +105,13 @@
     window.EJS_startOnLoaded = true;
     window.EJS_color = '#2b6cb0';
     window.EJS_threads = false;             // works without special server headers
+    // Speed-first defaults for phones: skip frames when the phone falls behind instead of
+    // slowing the game down, and turn off dithering. You can still change these in the menu.
+    window.EJS_defaultOptions = {
+      'pcsx_rearmed_frameskip_type': 'auto',
+      'pcsx_rearmed_dithering': 'disabled',
+      'shader': 'disabled'
+    };
 
     // PlayStation-style touch buttons (retropad ids: 0 Cross, 1 Square, 8 Circle, 9 Triangle).
     window.EJS_VirtualGamepadSettings = [
