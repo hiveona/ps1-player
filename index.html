@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex, nofollow">
+<title>PS1 Player</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #eee; font-family: system-ui, sans-serif; }
+  #picker { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 16px; padding: 24px; box-sizing: border-box; text-align: center; }
+  #picker label { background: #2b6cb0; color: #fff; padding: 16px 28px; border-radius: 12px; font-size: 1.1rem; cursor: pointer; }
+  #picker input { display: none; }
+  #picker p { max-width: 420px; color: #aaa; font-size: 0.9rem; line-height: 1.4; }
+  #game-wrap { display: none; width: 100vw; height: 100vh; height: 100dvh; }
+  #game { width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div id="picker">
+  <h2>PS1 Player</h2>
+  <label for="file">Choose game file (.bin)</label>
+  <input id="file" type="file" accept=".bin,.cue,.iso,.img,.chd,.pbp,.zip,.7z,application/octet-stream">
+  <p>The file is opened right here on your device. It is never uploaded anywhere.
+     Tip: turn your phone sideways for bigger on-screen buttons.</p>
+</div>
+<div id="game-wrap"><div id="game"></div></div>
+
+<script>
+  document.getElementById('file').addEventListener('change', function (e) {
+    var file = e.target.files && e.target.files[0];
+    if (!file) return;
+    document.getElementById('picker').style.display = 'none';
+    document.getElementById('game-wrap').style.display = 'block';
+
+    // EmulatorJS settings: PlayStation core with its built-in BIOS, no BIOS file needed.
+    window.EJS_player = '#game';
+    window.EJS_core = 'pcsx_rearmed';       // PlayStation core, built-in BIOS
+    window.EJS_gameName = file.name.replace(/\.[^.]+$/, '');
+    window.EJS_gameUrl = file;              // a local File object, read in the browser
+    window.EJS_pathtodata = 'emulatorjs/data/';
+    window.EJS_startOnLoaded = true;
+    window.EJS_color = '#2b6cb0';
+    window.EJS_threads = false;             // works without special server headers
+
+    // PlayStation-style touch buttons (retropad ids: 0 Cross, 1 Square, 8 Circle, 9 Triangle).
+    window.EJS_VirtualGamepadSettings = [
+      { type: 'button', text: '△', id: 'y', location: 'right', left: 40, bold: true, input_value: 9 },
+      { type: 'button', text: '□', id: 'x', location: 'right', top: 40, bold: true, input_value: 1 },
+      { type: 'button', text: '○', id: 'b', location: 'right', left: 81, top: 40, bold: true, input_value: 8 },
+      { type: 'button', text: '✕', id: 'a', location: 'right', left: 40, top: 80, bold: true, input_value: 0 },
+      { type: 'zone', id: 'dpad', location: 'left', left: '50%', top: '50%', joystickInput: false, inputValues: [4, 5, 6, 7] },
+      { type: 'button', text: 'L1', id: 'l', location: 'left', left: 3, top: -90, bold: true, block: true, input_value: 10 },
+      { type: 'button', text: 'L2', id: 'l2', location: 'left', left: 75, top: -90, bold: true, block: true, input_value: 12 },
+      { type: 'button', text: 'R1', id: 'r', location: 'right', right: 3, top: -90, bold: true, block: true, input_value: 11 },
+      { type: 'button', text: 'R2', id: 'r2', location: 'right', right: 75, top: -90, bold: true, block: true, input_value: 13 },
+      { type: 'button', text: 'Start', id: 'start', location: 'center', left: 60, fontSize: 15, block: true, input_value: 3 },
+      { type: 'button', text: 'Select', id: 'select', location: 'center', left: -5, fontSize: 15, block: true, input_value: 2 }
+    ];
+
+    var s = document.createElement('script');
+    s.src = window.EJS_pathtodata + 'loader.js';
+    document.body.appendChild(s);
+  });
+</script>
+</body>
+</html>
