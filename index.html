@@ -30,8 +30,7 @@
   document.getElementById('file').addEventListener('change', function (e) {
     var file = e.target.files && e.target.files[0];
     if (!file) return;
-    saveGame(file);
-    startGame(file, file.name);
+    startGame(file, file.name, true);
   });
 
   // Keep the picked game in this browser (IndexedDB) so later visits start it automatically.
@@ -77,15 +76,31 @@
     });
   }).catch(function () {});
 
-  function startGame(source, fileName) {
+  function startGame(source, fileName, saveAfterStart) {
     document.getElementById('picker').style.display = 'none';
     document.getElementById('game-wrap').style.display = 'block';
+    if (source instanceof Blob) {
+      // Read the disc once into a single buffer. Handing EmulatorJS a File makes it read the
+      // whole file twice (a size check, then the load), which crashes phones on big discs.
+      document.getElementById('game').textContent = 'Loading ' + fileName + '...';
+      source.arrayBuffer().then(function (buf) {
+        document.getElementById('game').textContent = '';
+        launch(new Uint8Array(buf), fileName, saveAfterStart ? source : null);
+      }, function (e) {
+        document.getElementById('game').textContent = 'Could not read the file: ' + e;
+      });
+      return;
+    }
+    launch(source, fileName, null);
+  }
+
+  function launch(source, fileName, fileToSave) {
 
     // EmulatorJS settings: PlayStation core with its built-in BIOS, no BIOS file needed.
     window.EJS_player = '#game';
     window.EJS_core = 'pcsx_rearmed';       // PlayStation core, built-in BIOS
     window.EJS_gameName = fileName.replace(/\.[^.]+$/, '');
-    window.EJS_gameUrl = source;            // a local File object or a URL next to the page
+    window.EJS_gameUrl = source;            // disc bytes (Uint8Array) or a URL next to the page
     window.EJS_pathtodata = 'emulatorjs/data/';
     window.EJS_startOnLoaded = true;
     window.EJS_color = '#2b6cb0';
@@ -108,6 +123,26 @@
 
     var s = document.createElement('script');
     s.src = window.EJS_pathtodata + 'loader.js';
+    window.EJS_ready = function () {
+      var emu = window.EJS_emulator;
+      // Let the emulator's file system keep our buffer instead of copying it (saves ~600 MB on a full disc).
+      emu.on('saveDatabaseLoaded', function (FS) {
+        var orig = FS.writeFile;
+        FS.writeFile = function (path, data, opts) {
+          if (data instanceof Uint8Array && data.length > 32 * 1024 * 1024) {
+            try {
+              var st = FS.open(path, 'w');
+              FS.write(st, data, 0, data.length, 0, true);
+              FS.close(st);
+              return;
+            } catch (e) { console.warn('Falling back to copying the disc', e); }
+          }
+          return orig.apply(this, arguments);
+        };
+      });
+      // Save the disc in the browser only after the game is running, so the two never compete for memory.
+      if (fileToSave) emu.on('start', function () { setTimeout(function () { saveGame(fileToSave); }, 3000); });
+    };
     document.body.appendChild(s);
   }
 </script>
