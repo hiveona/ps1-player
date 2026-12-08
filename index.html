@@ -20,7 +20,8 @@
   <h2>PS1 Player</h2>
   <label for="file">Choose game file (.bin)</label>
   <input id="file" type="file" accept=".bin,.cue,.iso,.img,.chd,.pbp,.zip,.7z,application/octet-stream">
-  <p>The file is opened right here on your device. It is never uploaded anywhere.
+  <p id="saved" style="display:none"><button id="play-saved" type="button" style="background:#2f855a;color:#fff;border:0;padding:14px 26px;border-radius:12px;font-size:1.05rem">Play saved game</button><br><button id="forget" type="button" style="margin-top:10px;background:none;border:0;color:#aaa;text-decoration:underline">Forget saved game</button></p>
+  <p>The file is opened right here on your device and kept in this browser, so next time the game starts on its own. It is never uploaded anywhere.
      Tip: turn your phone sideways for bigger on-screen buttons.</p>
 </div>
 <div id="game-wrap"><div id="game"></div></div>
@@ -29,14 +30,77 @@
   document.getElementById('file').addEventListener('change', function (e) {
     var file = e.target.files && e.target.files[0];
     if (!file) return;
+    startGame(file, file.name, true);
+  });
+
+  // Keep the picked game in this browser (IndexedDB) so later visits start it automatically.
+  function db() {
+    return new Promise(function (ok, fail) {
+      var r = indexedDB.open('ps1-player', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('games'); };
+      r.onsuccess = function () { ok(r.result); };
+      r.onerror = function () { fail(r.error); };
+    });
+  }
+  function saveGame(file) {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    db().then(function (d) {
+      d.transaction('games', 'readwrite').objectStore('games').put({ name: file.name, blob: file }, 'last');
+    }).catch(function (e) { console.warn('Could not save game in browser', e); });
+  }
+  function loadGame() {
+    return db().then(function (d) {
+      return new Promise(function (ok) {
+        var r = d.transaction('games').objectStore('games').get('last');
+        r.onsuccess = function () { ok(r.result || null); };
+        r.onerror = function () { ok(null); };
+      });
+    }).catch(function () { return null; });
+  }
+  document.getElementById('forget').addEventListener('click', function () {
+    db().then(function (d) { d.transaction('games', 'readwrite').objectStore('games').delete('last'); });
+    document.getElementById('saved').style.display = 'none';
+  });
+
+  // If a game was downloaded next to the page (Codespaces setup puts it in games/ope.bin), start it right away.
+  var AUTO_GAME = 'games/ope.bin';
+  fetch(AUTO_GAME, { method: 'HEAD' }).then(function (r) {
+    if (r.ok) return startGame(AUTO_GAME, 'ope.bin');
+    return loadGame().then(function (g) {
+      if (!g) return;
+      var f = new File([g.blob], g.name);
+      document.getElementById('play-saved').textContent = 'Play ' + g.name;
+      document.getElementById('play-saved').onclick = function () { startGame(f, g.name); };
+      document.getElementById('saved').style.display = 'block';
+      if (!/[?&]pick\b/.test(location.search)) startGame(f, g.name);
+    });
+  }).catch(function () {});
+
+  function startGame(source, fileName, saveAfterStart) {
     document.getElementById('picker').style.display = 'none';
     document.getElementById('game-wrap').style.display = 'block';
+    if (source instanceof Blob) {
+      // Read the disc once into a single buffer. Handing EmulatorJS a File makes it read the
+      // whole file twice (a size check, then the load), which crashes phones on big discs.
+      document.getElementById('game').textContent = 'Loading ' + fileName + '...';
+      source.arrayBuffer().then(function (buf) {
+        document.getElementById('game').textContent = '';
+        launch(new Uint8Array(buf), fileName, saveAfterStart ? source : null);
+      }, function (e) {
+        document.getElementById('game').textContent = 'Could not read the file: ' + e;
+      });
+      return;
+    }
+    launch(source, fileName, null);
+  }
+
+  function launch(source, fileName, fileToSave) {
 
     // EmulatorJS settings: PlayStation core with its built-in BIOS, no BIOS file needed.
     window.EJS_player = '#game';
     window.EJS_core = 'pcsx_rearmed';       // PlayStation core, built-in BIOS
-    window.EJS_gameName = file.name.replace(/\.[^.]+$/, '');
-    window.EJS_gameUrl = file;              // a local File object, read in the browser
+    window.EJS_gameName = fileName.replace(/\.[^.]+$/, '');
+    window.EJS_gameUrl = source;            // disc bytes (Uint8Array) or a URL next to the page
     window.EJS_pathtodata = 'emulatorjs/data/';
     window.EJS_startOnLoaded = true;
     window.EJS_color = '#2b6cb0';
@@ -59,8 +123,28 @@
 
     var s = document.createElement('script');
     s.src = window.EJS_pathtodata + 'loader.js';
+    window.EJS_ready = function () {
+      var emu = window.EJS_emulator;
+      // Let the emulator's file system keep our buffer instead of copying it (saves ~600 MB on a full disc).
+      emu.on('saveDatabaseLoaded', function (FS) {
+        var orig = FS.writeFile;
+        FS.writeFile = function (path, data, opts) {
+          if (data instanceof Uint8Array && data.length > 32 * 1024 * 1024) {
+            try {
+              var st = FS.open(path, 'w');
+              FS.write(st, data, 0, data.length, 0, true);
+              FS.close(st);
+              return;
+            } catch (e) { console.warn('Falling back to copying the disc', e); }
+          }
+          return orig.apply(this, arguments);
+        };
+      });
+      // Save the disc in the browser only after the game is running, so the two never compete for memory.
+      if (fileToSave) emu.on('start', function () { setTimeout(function () { saveGame(fileToSave); }, 3000); });
+    };
     document.body.appendChild(s);
-  });
+  }
 </script>
 </body>
 </html>
